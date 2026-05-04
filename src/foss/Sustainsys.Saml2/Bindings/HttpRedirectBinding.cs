@@ -131,7 +131,7 @@ public class HttpRedirectBinding : FrontChannelBinding, IHttpRedirectBinding
             queryString = AddSignature(queryString, message);
         }
 
-        var location = $"{message.Destination}{queryString}";
+        var location = $"{message.Destination}?{queryString}";
 
         httpResponse.Redirect(location);
 
@@ -149,7 +149,7 @@ public class HttpRedirectBinding : FrontChannelBinding, IHttpRedirectBinding
         var xmlString = message.Xml.OuterXml;
         var encoded = Deflate(xmlString);
 
-        return $"?{message.Name}={encoded}&RelayState={message.RelayState}";
+        return $"{message.Name}={encoded}&RelayState={message.RelayState}";
     }
 
     private static string AddSignature(string queryString, OutboundSaml2Message message)
@@ -157,14 +157,11 @@ public class HttpRedirectBinding : FrontChannelBinding, IHttpRedirectBinding
         var signatureAlgorithm = SignedXml.XmlDsigRSASHA256Url;
         var queryStringToSign = $"{queryString}&SigAlg={Uri.EscapeDataString(signatureAlgorithm)}";
 
-        HashAlgorithm sha256 = SHA256.Create();
-        sha256.ComputeHash(Encoding.UTF8.GetBytes(queryStringToSign));
-
-        AsymmetricSignatureFormatter formatter = new RSAPKCS1SignatureFormatter(
-            message.SigningCertificate!.GetRSAPrivateKey()!
-        );
-
-        var signedValue = formatter.CreateSignature(sha256);
+        var rsa = message.SigningCertificate!.GetRSAPrivateKey()!;
+        var signedValue = rsa.SignData(
+            Encoding.UTF8.GetBytes(queryStringToSign),
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
         var signatureText = Convert.ToBase64String(signedValue);
 
         return $"{queryStringToSign}&Signature={Uri.EscapeDataString(signatureText)}";
@@ -177,6 +174,7 @@ public class HttpRedirectBinding : FrontChannelBinding, IHttpRedirectBinding
         {
             using var writer = new StreamWriter(deflateStream);
             writer.Write(source);
+            writer.Flush();
         }
 
         return Uri.EscapeDataString(Convert.ToBase64String(compressed.ToArray()));
